@@ -1,0 +1,414 @@
+---
+---
+
+<div class="preloader" id="preloader">
+    <div class="preloader__wrapper">
+      
+      <!-- 背景滑动图片 -->
+      <div class="preloader__images-outer">
+        <div class="preloader__image-wrapper">
+          <img class="preloader__image" src="https://images.unsplash.com/photo-1485846234645-a62644f84728?w=600&h=800&fit=crop" alt="Image 1">
+        </div>
+        <div class="preloader__image-wrapper">
+          <img class="preloader__image" src="https://images.unsplash.com/photo-1492691527719-9d1e07e534b4?w=600&h=800&fit=crop" alt="Image 2">
+        </div>
+        <div class="preloader__image-wrapper">
+          <img class="preloader__image" src="https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=600&h=800&fit=crop" alt="Image 3">
+        </div>
+      </div>
+      
+      <!-- 主标题 -->
+      <h1 class="preloader__heading" id="preloaderHeading">
+        <span class="preloader__heading-line">Poems4Films</span>
+      </h1>
+      
+      <!-- 计数器 -->
+      <div class="preloader__counter-wrapper">
+        <svg class="preloader__circle-svg" viewBox="0 0 200 200">
+          <circle class="preloader__circle" 
+                  id="progressCircle"
+                  cx="100" 
+                  cy="100" 
+                  r="95"
+                  stroke-dasharray="596.9"
+                  stroke-dashoffset="596.9" />
+        </svg>
+        <div class="preloader__counter" id="counter">0</div>
+      </div>
+      
+      <!-- 底部内容 -->
+      <div class="preloader__content">
+        <div class="preloader__content-loading" id="loadingText">Loading...</div>
+        <div class="preloader__content-loaded" id="loadedText">Cinema & Poetry</div>
+      </div>
+      
+    </div>
+</div>
+
+<script>
+    import { gsap } from 'gsap';
+
+    class PreloaderAnimation {
+      constructor() {
+        this.preloader = document.getElementById('preloader')!;
+        this.heading = document.getElementById('preloaderHeading')!;
+        this.counter = document.getElementById('counter')!;
+        this.progressCircle = document.getElementById('progressCircle')!;
+        this.loadingText = document.getElementById('loadingText')!;
+        this.loadedText = document.getElementById('loadedText')!;
+        // 主内容需要在父级页面中控制
+        this.mainContent = document.querySelector('main') || document.body;
+        this.imageWrappers = document.querySelectorAll('.preloader__image-wrapper');
+        this.images = document.querySelectorAll('.preloader__image');
+        
+        this.tl = gsap.timeline();
+        this.currentProgress = 0;
+        this.targetProgress = 0;
+        
+        this.init();
+      }
+      
+      init() {
+        this.splitHeading();
+        this.setupInitialState();
+        this.simulateLoading();
+        this.animate();
+      }
+      
+      splitHeading() {
+        const text = this.heading.textContent?.trim() || '';
+        const line = this.heading.querySelector('.preloader__heading-line')!;
+        line.innerHTML = '';
+        
+        text.split('').forEach(char => {
+          const span = document.createElement('span');
+          span.className = 'preloader__heading-char';
+          span.textContent = char === ' ' ? '\u00A0' : char;
+          line.appendChild(span);
+        });
+        
+        this.headingChars = line.querySelectorAll('.preloader__heading-char');
+      }
+      
+      setupInitialState() {
+        gsap.set(this.imageWrappers, {
+          rotation: -6,
+          transformOrigin: 'center center'
+        });
+        
+        gsap.set(this.images, {
+          scale: 1.1
+        });
+        
+        gsap.set(this.headingChars, {
+          opacity: 0,
+          y: '100%'
+        });
+        
+        // 初始锁定滚动
+        document.body.style.overflow = 'hidden';
+      }
+      
+      simulateLoading() {
+        const loadingSteps = [
+          [0, 15],
+          [15, 32],
+          [32, 48],
+          [48, 64],
+          [64, 82],
+          [82, 100]
+        ];
+        
+        let currentStep = 0;
+        
+        const updateProgress = () => {
+          if (currentStep >= loadingSteps.length) {
+            this.targetProgress = 100;
+            return;
+          }
+          
+          const [min, max] = loadingSteps[currentStep];
+          this.targetProgress = gsap.utils.random(min, max, 1);
+          currentStep++;
+          
+          setTimeout(updateProgress, gsap.utils.random(300, 800));
+        };
+        
+        updateProgress();
+      }
+      
+      animate() {
+        // @ts-ignore
+        const circumference = 2 * Math.PI * 95;
+        
+        // 1. Show Heading
+        this.tl.to(this.headingChars, {
+          opacity: 1,
+          y: '0%',
+          duration: 1.2,
+          ease: 'expo.out',
+          stagger: { amount: 0.3, from: 'end' }
+        }, 0.5);
+        
+        // 2. Loading Progress
+        this.tl.to({}, {
+          duration: 4,
+          onUpdate: () => {
+            this.currentProgress += (this.targetProgress - this.currentProgress) * 0.1;
+            this.counter.textContent = Math.round(this.currentProgress).toString();
+            
+            const progress = this.currentProgress / 100;
+            const offset = circumference * (1 - progress);
+            this.progressCircle.style.strokeDashoffset = offset.toString();
+            
+            const rotation = -90 + (this.currentProgress / 100 * 180);
+            this.progressCircle.parentElement!.style.transform = `rotate(${rotation}deg)`;
+          }
+        }, 0);
+        
+        // 3. Finish Loading
+        this.tl.add(() => { this.targetProgress = 100; }, 3.5);
+        
+        // 4. Complete Animation
+        this.tl.to(this.progressCircle, {
+          strokeDashoffset: 0,
+          duration: 0.6,
+          ease: 'expo.inOut',
+          onUpdate: () => {
+            const rotation = -90 + 180;
+            this.progressCircle.parentElement!.style.transform = `rotate(${rotation}deg)`;
+          }
+        }, 4);
+        
+        this.tl.to(this.counter, {
+            // @ts-ignore
+          textContent: 100,
+          duration: 0.6,
+          snap: { textContent: 1 },
+          ease: 'expo.inOut'
+        }, '<');
+        
+        // 5. Switch Text
+        this.tl.to(this.loadingText, { opacity: 0, y: -50, duration: 0.6, ease: 'expo.out' }, '<');
+        this.tl.to(this.loadedText, { opacity: 1, y: 0, duration: 0.6, ease: 'expo.out' }, '<0.2');
+        
+        // 6. Rotate Images
+        this.tl.to(this.imageWrappers, {
+          rotation: 0,
+          duration: 2.4,
+          ease: 'expo.inOut',
+          transformOrigin: 'center center'
+        }, '<50%');
+        
+        // 7. Image Mask
+        this.imageWrappers.forEach((wrapper, index) => {
+          const delay = index === 0 ? '<' : '<0.2';
+          this.tl.to(wrapper, {
+            clipPath: 'inset(0% 0% 0% 0% round 8px)',
+            duration: 1.2,
+            ease: 'expo.inOut'
+          }, delay);
+          this.tl.to(wrapper.querySelector('.preloader__image'), {
+            scale: 1,
+            duration: 1.2,
+            ease: 'expo.inOut'
+          }, delay);
+        });
+        
+        // 8. Hide Elements
+        this.tl.to(this.headingChars, {
+          opacity: 0,
+          y: '-102%',
+          duration: 1.2,
+          ease: 'expo.in',
+          stagger: { amount: 0.3, from: 'start' }
+        }, '<50%');
+        
+        this.tl.to(this.loadedText, { opacity: 0, duration: 1.2, ease: 'expo.in' }, '<');
+        
+        // 9. Curtain Effect
+        this.tl.to(this.preloader, {
+          clipPath: 'inset(0% 0% 100% 0%)',
+          duration: 1.2,
+          ease: 'expo.out',
+          onComplete: () => {
+            this.preloader.style.display = 'none';
+            // 恢复滚动
+            document.body.style.overflow = '';
+          }
+        }, '<0.5');
+      }
+    }
+
+    // Initialize
+    window.addEventListener('load', () => {
+        new PreloaderAnimation();
+    });
+</script>
+
+<style>
+    .preloader {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100vh;
+      background-color: var(--color-light-1);
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    
+    .preloader__wrapper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .preloader__heading {
+      font-family: var(--h1-font-family);
+      font-size: clamp(54px, 8vw, 144px);
+      font-weight: var(--h1-font-weight);
+      line-height: var(--h1-line-height);
+      letter-spacing: var(--h1-letter-spacing);
+      color: var(--color-dark-1);
+      margin-bottom: 3rem;
+      overflow: hidden;
+      z-index: 2;
+    }
+    
+    .preloader__heading-line {
+      display: block;
+      overflow: hidden;
+    }
+    
+    :global(.preloader__heading-char) {
+      display: inline-block;
+      opacity: 0;
+      transform: translateY(100%);
+    }
+    
+    .preloader__counter-wrapper {
+      position: relative;
+      width: 200px;
+      height: 200px;
+      margin-bottom: 2rem;
+      z-index: 2;
+    }
+    
+    .preloader__circle-svg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+    
+    .preloader__circle {
+      fill: none;
+      stroke: var(--color-accent-light-theme);
+      stroke-width: 2;
+      stroke-linecap: round;
+    }
+    
+    .preloader__counter {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-family: var(--font-primary);
+      font-size: 3rem;
+      font-weight: 700;
+      color: var(--color-dark-1);
+    }
+    
+    .preloader__content {
+      position: absolute;
+      bottom: 4rem;
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      width: 100%;
+      z-index: 2;
+    }
+    
+    .preloader__content-loading,
+    .preloader__content-loaded {
+      font-family: var(--font-primary);
+      font-size: 0.875rem;
+      font-weight: 600;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--color-dark-1);
+    }
+    
+    .preloader__content-loaded {
+      opacity: 0;
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%) translateY(100%);
+      width: 100%;
+    }
+    
+    .preloader__images-outer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 1;
+    }
+    
+    .preloader__image-wrapper {
+      position: absolute;
+      width: 300px;
+      height: 400px;
+      overflow: hidden;
+      border-radius: 8px;
+      transform: rotate(-6deg);
+    }
+    
+    .preloader__image-wrapper:nth-child(1) {
+      top: 10%;
+      left: 10%;
+    }
+    
+    .preloader__image-wrapper:nth-child(2) {
+      top: 50%;
+      right: 10%;
+      transform: translateY(-50%) rotate(-6deg);
+    }
+    
+    .preloader__image-wrapper:nth-child(3) {
+      bottom: 10%;
+      left: 50%;
+      transform: translateX(-50%) rotate(-6deg);
+    }
+    
+    .preloader__image {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.1);
+    }
+
+    @media (max-width: 768px) {
+      .preloader__image-wrapper {
+        width: 200px;
+        height: 280px;
+      }
+      .preloader__counter-wrapper {
+        width: 150px;
+        height: 150px;
+      }
+    }
+</style>

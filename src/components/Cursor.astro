@@ -1,0 +1,130 @@
+<div id="cursor" class="cursor">
+    <div class="cursor-circle">
+        <span class="cursor-text">VIEW</span>
+    </div>
+</div>
+
+<script>
+    import { gsap } from 'gsap';
+
+
+
+    let cursor, circle, text;
+    let mouseX = 0, mouseY = 0;
+    let cursorX = 0, cursorY = 0;
+    let tickerAdded = false;
+
+    // 只需要绑定一次鼠标移动
+    window.addEventListener('mousemove', (e) => {
+        mouseX = e.clientX;
+        mouseY = e.clientY;
+    });
+
+    function updateCursor() {
+        const dt = 1.0 - Math.pow(1.0 - 0.2, gsap.ticker.deltaRatio());
+        cursorX += (mouseX - cursorX) * dt;
+        cursorY += (mouseY - cursorY) * dt;
+        
+        if (cursor) {
+            cursor.style.transform = `translate(${cursorX}px, ${cursorY}px)`;
+        }
+    }
+
+    function initCursor() {
+        // 重新获取 DOM 引用（防止持久化过程中引用丢失）
+        cursor = document.getElementById('cursor');
+        circle = cursor?.querySelector('.cursor-circle');
+        text = cursor?.querySelector('.cursor-text');
+
+        if (circle) gsap.set(circle, { xPercent: -50, yPercent: -50 });
+
+        // 确保 ticker 在运行
+        if (!tickerAdded) {
+            gsap.ticker.add(updateCursor);
+            tickerAdded = true;
+        }
+
+        // 绑定交互
+        updateCursorInteractions();
+    }
+
+    // 交互逻辑：每次页面内容变化都需要重新绑定
+    function updateCursorInteractions() {
+        if (!cursor || !circle) return;
+        
+        const hoverElements = document.querySelectorAll('a, button, .menu-trigger, .nav-btn, .audio-control');
+        const viewElements = document.querySelectorAll('.plane-wrapper, .bg-slide');
+
+        hoverElements.forEach(el => {
+            // 使用新函数创建独立的 event listener 引用可能更好，但这里简单处理
+            // 为防止重复绑定，可以先 remove 但这里不方便。
+            // 使用 { once: false } 是默认的。
+            // 简单的做法是：假设新页面的元素是新的，旧页面的元素被销毁了。
+            el.addEventListener('mouseenter', () => {
+                gsap.to(circle, { scale: 1.5, borderColor: 'transparent', backgroundColor: 'rgba(255,255,255,0.2)', duration: 0.3 });
+            });
+            el.addEventListener('mouseleave', () => {
+                gsap.to(circle, { scale: 1, borderColor: '#fff', backgroundColor: 'transparent', duration: 0.3 });
+            });
+        });
+
+        viewElements.forEach(el => {
+            el.addEventListener('mouseenter', () => {
+                gsap.to(circle, { scale: 2.5, backgroundColor: '#ffffff', borderColor: '#ffffff', mixBlendMode: 'normal', duration: 0.3 });
+                text.classList.add('visible');
+            });
+            el.addEventListener('mouseleave', () => {
+                gsap.to(circle, { scale: 1, backgroundColor: 'transparent', borderColor: '#ffffff', mixBlendMode: 'difference', duration: 0.3 });
+                text.classList.remove('visible');
+            });
+        });
+    }
+    
+    // 初始运行 + 每次导航后运行
+    initCursor();
+    document.addEventListener('astro:page-load', initCursor);
+</script>
+
+<style>
+    .cursor {
+        position: fixed;
+        top: 0; left: 0;
+        pointer-events: none;
+        z-index: 9999;
+        transform: translate(-100px, -100px);
+    }
+    .cursor-circle {
+        width: 40px; 
+        height: 40px;
+        border: 1px solid white;
+        border-radius: 50%;
+        transition: border-color 0.3s, background-color 0.3s;
+        mix-blend-mode: difference;
+        /* 使用 flex 让内部文字完美居中 */
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .cursor-text {
+        color: black;
+        font-size: 6px;
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        opacity: 0;
+        pointer-events: none;
+        white-space: nowrap;
+        transform: scale(0.5);
+        transition: opacity 0.3s ease, transform 0.3s ease, color 0.3s;
+    }
+    
+    /* 激活状态 */
+    .cursor-text.visible {
+        opacity: 1;
+        transform: scale(1);
+        color: #000000;
+    }
+    
+    @media (hover: none) {
+        .cursor { display: none; }
+    }
+</style>

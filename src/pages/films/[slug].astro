@@ -1,0 +1,884 @@
+---
+import Layout from '../../layouts/Layout.astro';
+
+import { films } from '../../data/films';
+
+export function getStaticPaths() {
+  return films.map(film => ({
+    params: { slug: film.slug },
+    props: { film },
+  }));
+}
+
+const { film } = Astro.props;
+const { slug } = Astro.params;
+
+    // Generate images array based on film.imageCount (default 8) and fileExtension (default jpg)
+    const imageCount = film.imageCount || 8;
+    const ext = film.fileExtension || 'jpg';
+    const images = Array.from({ length: imageCount }, (_, i) => `/content/${slug}/p${i + 1}.${ext}`);
+---
+
+<Layout title={`${film.title} - Poems4Films`}>
+    
+    <div class="film-container">
+        <a href="/" class="back-link" aria-label="Back to Home">←</a>
+
+        <!-- Fixed Background Layer -->
+        <div class="fixed-bg">
+            {images.map((img, i) => (
+                <div class="bg-slide" data-index={i} style={{ 
+                    backgroundImage: `url(${img})`,
+                    opacity: i === 0 ? 1 : 0,
+                    zIndex: i === 0 ? 1 : 0,
+                    visibility: 'visible'
+                }}></div>
+            ))}
+            <div class="overlay"></div>
+        </div>
+
+        <!-- Scrollable Content Layer -->
+        <div class="scroll-content">
+            <!-- Hero Section -->
+            <section class="section hero-section">
+                <div class="hero-text">
+                    <h1 class="film-title">{film.title}</h1>
+                    <div class="film-meta">
+                        <span>{film.director}</span>
+                        <span>{film.year}</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Visual Feedback Badge - Fixed to viewport -->
+            <div class="nav-badge-container">
+                <div class="nav-badge">
+                    <svg viewBox="0 0 100 100" width="100" height="100">
+                        <defs>
+                            <path id="circlePath" d="M 50, 50 m -37, 0 a 37,37 0 1,1 74,0 a 37,37 0 1,1 -74,0" />
+                        </defs>
+                        <!-- 上半圆：CLICK TO -->
+                        <text font-size="11" font-weight="600" fill="currentColor" letter-spacing="5">
+                            <textPath xlink:href="#circlePath" startOffset="5%">
+                                CLICK TO
+                            </textPath>
+                        </text>
+                        <!-- 下半圆：EXPLORE -->
+                        <text font-size="11" font-weight="600" fill="currentColor" letter-spacing="5">
+                            <textPath xlink:href="#circlePath" startOffset="50%">
+                                · EXPLORE ·
+                            </textPath>
+                        </text>
+                    </svg>
+                </div>
+            </div>
+
+
+
+            <!-- Poem Stanzas -->
+            <div class="poem-wrapper">
+                {film.poem && film.poem.map((line, i) => (
+                    <section class="section poem-stanza" data-index={i}>
+                        <p class="verse-line" set:html={line}></p>
+                    </section>
+                ))}
+            </div>
+
+            <!-- Footer / Video Section -->
+            <section class="section footer-section" id="videoSection">
+                <div class="video-fullscreen">
+                    <iframe 
+                        id="trailerVideo"
+                        src={`https://www.youtube.com/embed/${film.videoId}?enablejsapi=1&rel=0&modestbranding=1`}
+                        title={`${film.title} Trailer`}
+                        frameborder="0" 
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" 
+                        allowfullscreen
+                    ></iframe>
+                    <div class="video-overlay" id="videoOverlay">
+                        <div class="play-prompt">
+                            <div class="play-icon">
+                                <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                                    <path d="M8 5V19L19 12L8 5Z" />
+                                </svg>
+                            </div>
+                            <p class="play-text">Click to Watch Trailer</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+</Layout>
+
+<style is:global>
+    body.is-video-playing #cursor,
+    body.is-video-playing .cursor-text,
+    body.is-video-playing .nav-badge-container {
+        opacity: 0 !important;
+        display: none !important;
+    }
+</style>
+
+<script>
+    import { gsap } from "gsap";
+    import { ScrollTrigger } from "gsap/ScrollTrigger";
+    
+    gsap.registerPlugin(ScrollTrigger);
+    
+    // 使用 astro:page-load 封装逻辑
+    document.addEventListener('astro:page-load', () => {
+        const container = document.querySelector('.film-container');
+        if (!container) return; 
+
+        // 使用 setTimeout 确保 Layout.astro 中的 Lenis 已完成初始化
+        // 这解决了 View Transitions 中的时序问题
+        setTimeout(() => {
+            initFilmPage();
+        }, 100);
+    });
+
+    function initFilmPage() {
+        const container = document.querySelector('.film-container');
+        if (!container) return;
+
+        // 尝试获取全局 Lenis
+        const lenis = window.lenis;
+
+        // 先清理可能存在的旧 ScrollTriggers（View Transitions 可能导致残留）
+        ScrollTrigger.getAll().forEach(t => t.kill());
+
+        // Save current slug for history restoration
+        const pathParts = window.location.pathname.split('/');
+        const currentSlug = pathParts[pathParts.length - 1] || pathParts[pathParts.length - 2];
+        if (currentSlug) sessionStorage.setItem('last-film-slug', currentSlug);
+
+        // --- 核心逻辑 ---
+        // 使用更精确的选择器，只选择当前容器内的元素
+        const slides = container.querySelectorAll('.bg-slide');
+        const stanzas = container.querySelectorAll('.poem-stanza');
+        let currentSlide = -1;
+        let mm;
+        
+
+
+        // 强制初始化第一张幻灯片
+        if (slides.length > 0) {
+            // 确保第一张可见
+            changeSlide(0);
+        }
+        
+        /* 移除冗余的初始化逻辑，依赖 changeSlide(0) 和 HTML 内联样式
+        slides.forEach((slide, i) => {
+            gsap.set(slide, { zIndex: i === 0 ? 1 : 0, opacity: i === 0 ? 1 : 0 });
+        });
+        */
+
+        function changeSlide(index) {
+            const realIndex = index % slides.length;
+            if (realIndex === currentSlide) return;
+            
+            const nextSlide = slides[realIndex];
+            if (!nextSlide) return;
+
+            // 显示下一张
+            gsap.set(nextSlide, { zIndex: 2 }); // 确保在最上层
+            if (currentSlide === -1) {
+                // 如果是第一次初始化，直接设置可见，不要动画（或者快速淡入）
+                // 因为 HTML 样式可能已经设置了 opacity: 1，这里只是为了同步状态
+                gsap.set(nextSlide, { opacity: 1 });
+            } else {
+                // 正常的淡入
+                gsap.fromTo(nextSlide, { opacity: 0 }, { opacity: 1, duration: 1.5, ease: "power2.inOut" });
+            }
+
+            // 隐藏上一张（如果存在）
+            if (currentSlide >= 0) {
+                const prevSlide = slides[currentSlide];
+                if (prevSlide) {
+                    gsap.to(prevSlide, { 
+                        opacity: 0, duration: 1.5, ease: "power2.inOut",
+                        onComplete: () => gsap.set(prevSlide, { zIndex: 0 }) 
+                    });
+                }
+            }
+            
+            currentSlide = realIndex;
+        }
+
+        // Hero 动画与触发器
+        const heroSection = document.querySelector('.hero-text');
+        if (heroSection) {
+            // Hero 动画
+            gsap.to(heroSection, {
+                y: -100, opacity: 0, ease: "none",
+                scrollTrigger: {
+                    trigger: ".hero-section", start: "top top", end: "bottom top", scrub: true
+                }
+            });
+            
+            // Hero -> Slide 0 触发器 (当从下面回到顶部时)
+            ScrollTrigger.create({
+                trigger: ".hero-section",
+                start: "top center",
+                end: "bottom center",
+                onEnter: () => changeSlide(0),
+                onEnterBack: () => changeSlide(0)
+            });
+        }
+
+        // Stanzas 触发器
+        
+        // 1. Text Animation (Responsive)
+        mm = ScrollTrigger.matchMedia({
+            // Mobile: Keep text visible longer
+            "(max-width: 768px)": function() {
+                stanzas.forEach((stanza, i) => {
+                    const verseLine = stanza.querySelector('.verse-line');
+                    const startPoint = i === 0 ? "top 90%" : "top 85%";
+                    
+                    gsap.timeline({
+                        scrollTrigger: { 
+                            trigger: stanza, 
+                            start: startPoint, 
+                            end: "bottom 20%",
+                            scrub: 15
+                        }
+                    })
+                    // Fade In (0-20%)
+                    .fromTo(verseLine, { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.2 }, 0)
+                    // Stay Visible (20%-80%) - This is the key fix for mobile reading
+                    .to(verseLine, { y: 0, opacity: 1, duration: 0.6 }, 0.2)
+                    // Fade Out (80%-100%)
+                    .to(verseLine, { y: -30, opacity: 0, duration: 0.2 }, 0.8);
+                });
+            },
+            
+            // Desktop: Original behavior
+            "(min-width: 769px)": function() {
+                stanzas.forEach((stanza, i) => {
+                    const verseLine = stanza.querySelector('.verse-line');
+                    const startPoint = i === 0 ? "top 95%" : "top 90%";
+                    gsap.timeline({
+                        scrollTrigger: { trigger: stanza, start: startPoint, end: "bottom 10%", scrub: 15 }
+                    })
+                    .fromTo(verseLine, { y: 100, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4 }, 0)
+                    .to(verseLine, { y: 0, opacity: 1, duration: 0.2 }, 0.4)
+                    .to(verseLine, { y: -100, opacity: 0, duration: 0.4 }, 0.6);
+                });
+            }
+        });
+
+        // 2. Image Switching Triggers (Common)
+        stanzas.forEach((stanza, i) => {
+            // 图片切换触发器
+            // 逻辑：进入该段落时，显示对应的图 (i + 1)
+            // 离开该段落往下走 -> 下一段落的触发器会接管
+            // 离开该段落往上走 -> 上一段落的触发器会接管
+            ScrollTrigger.create({
+                trigger: stanza,
+                start: "top 60%", 
+                end: "bottom 40%",
+                onEnter: () => changeSlide(i + 1),
+                onEnterBack: () => changeSlide(i + 1)
+            });
+        });
+
+        // Footer 触发器
+        const footerSection = document.querySelector('.footer-section');
+        if (footerSection) {
+            ScrollTrigger.create({
+                trigger: footerSection,
+                start: "top 70%",
+                onEnter: () => changeSlide(slides.length - 1), // 最后一张图
+                onEnterBack: () => changeSlide(slides.length - 1)
+            });
+        }
+
+        // 刷新所有 ScrollTrigger，确保正确计算触发位置
+        // 这对于 View Transitions 后的页面特别重要
+        ScrollTrigger.refresh();
+
+        // 导航逻辑辅助变量
+        const navBadge = document.querySelector('.nav-badge');
+        const allSections = [document.querySelector('.hero-section'), ...stanzas, footerSection].filter(el => el);
+        
+        // 简单的获取当前 Section 索引辅助函数
+        function getCurrentSectionIndex() {
+            const scrollY = window.scrollY;
+            const viewportCenter = scrollY + window.innerHeight / 2;
+            
+            for (let i = 0; i < allSections.length; i++) {
+                const section = allSections[i];
+                const rect = section.getBoundingClientRect();
+                const top = scrollY + rect.top;
+                if (viewportCenter >= top && viewportCenter < top + rect.height) {
+                    return i;
+                }
+            }
+            return 0;
+        }
+
+        // 点击事件
+        function handleClick(e) {
+            if (e.target.closest('.nav-btn')) return;
+            if (e.target.closest('#videoOverlay')) return;
+            
+            // 忽略文本选择点击
+            if (window.getSelection().toString().length > 0) return;
+
+            const currentIdx = getCurrentSectionIndex();
+            const nextSectionIdx = currentIdx + 1;
+            
+            if (nextSectionIdx >= allSections.length) return;
+            
+            // 旋转 Badge
+            if (navBadge) {
+                 const r = gsap.getProperty(navBadge, "rotation") || 0;
+                 gsap.to(navBadge, { rotation: r + 360, duration: 0.6, ease: "power2.out" });
+            }
+
+            const section = allSections[nextSectionIdx];
+            if (section) {
+                const rect = section.getBoundingClientRect();
+                // 滚动到该 Section 中心
+                const target = window.scrollY + rect.top - (window.innerHeight / 2) + (rect.height / 2);
+                
+                if (lenis) {
+                    lenis.scrollTo(target, { duration: 1.5 });
+                } else {
+                    window.scrollTo({ top: target, behavior: 'smooth' });
+                }
+            }
+        }
+        document.addEventListener('click', handleClick);
+
+        // Video Logic
+        const videoOverlay = document.getElementById('videoOverlay');
+        const trailerVideo = document.getElementById('trailerVideo');
+        let isVideoPlaying = false;
+
+        // 暂停视频（并恢复 BGM）
+        function pauseVideo() {
+            console.log("📺 pauseVideo called");
+            if (trailerVideo && isVideoPlaying) {
+                console.log("📺 Posting pauseVideo command to iframe");
+                trailerVideo.contentWindow.postMessage('{"event":"command","func":"pauseVideo","args":""}', '*');
+                isVideoPlaying = false;
+            }
+        }
+        
+        // 重置视频状态
+        function resetVideo() {
+            console.log("📺 resetVideo called");
+            pauseVideo();
+            if (videoOverlay) {
+                videoOverlay.style.opacity = '1';
+                videoOverlay.style.pointerEvents = 'auto';
+            }
+            // 恢复背景乐
+            if (window.bgm) {
+                console.log("📺 Calling bgm.resume()");
+                window.bgm.resume();
+            }
+            // 恢复自定义光标 (Remove class)
+            document.body.classList.remove('is-video-playing');
+            const cursor = document.getElementById('cursor');
+            if (cursor) cursor.style.opacity = '1';
+        }
+
+        function handleOverlayClick(e) {
+            e.stopPropagation();
+            console.log("📺 Overlay Clicked");
+            if (videoOverlay) {
+                videoOverlay.style.opacity = '0';
+                videoOverlay.style.pointerEvents = 'none';
+            }
+            if (trailerVideo) {
+                console.log("📺 Posting playVideo command to iframe");
+                // 使用 YouTube IFrame API 播放视频
+                trailerVideo.contentWindow.postMessage('{"event":"command","func":"playVideo","args":""}', '*');
+                isVideoPlaying = true;
+                // 暂停背景乐
+                if (window.bgm) {
+                    console.log("📺 Calling bgm.pause()");
+                    window.bgm.pause();
+                }
+                // 隐藏自定义光标 (Add class)
+                document.body.classList.add('is-video-playing');
+                const cursor = document.getElementById('cursor');
+                if (cursor) cursor.style.opacity = '0';
+            }
+        }
+        if (videoOverlay) videoOverlay.addEventListener('click', handleOverlayClick);
+
+        // 监听 YouTube 播放器状态变化
+        function handleYouTubeMessage(event) {
+            if (event.origin !== 'https://www.youtube.com') return;
+            try {
+                const data = JSON.parse(event.data);
+                if (data.event === 'infoDelivery' && data.info && data.info.playerState !== undefined) {
+                    const playerState = data.info.playerState;
+                    // -1 (未开始)
+                    // 0 (已结束)
+                    // 1 (正在播放)
+                    // 2 (已暂停)
+                    // 3 (正在缓冲)
+                    // 5 (已插入视频)
+                    if (playerState === 0 || playerState === 2) { // Video ended or paused
+                        if (!videoOverlay.style.opacity || parseFloat(videoOverlay.style.opacity) > 0) {
+                            // Only reset if overlay is not already visible (i.e., user didn't click it)
+                            resetVideo();
+                        }
+                    }
+                }
+            } catch (e) {
+                // Not a JSON message, ignore
+            }
+        }
+        window.addEventListener('message', handleYouTubeMessage);
+
+        // 当视频部分离开视口时重置视频
+        ScrollTrigger.create({
+            trigger: "#videoSection",
+            start: "top bottom", // 当视频部分顶部进入视口底部时
+            end: "bottom top",   // 当视频部分底部离开视口顶部时
+            onLeaveBack: resetVideo // 当向上滚动离开视频部分时重置
+        });
+
+        // Cleanup
+        document.addEventListener('astro:before-swap', () => {
+             console.log("🧹 Cleanup Film Page");
+             
+             // 清理点击事件
+             document.removeEventListener('click', handleClick);
+             
+             // 清理视频事件
+             if (videoOverlay) videoOverlay.removeEventListener('click', handleOverlayClick);
+             window.removeEventListener('message', handleYouTubeMessage);
+             
+             // 清理所有 scroll triggers
+             if (mm) mm.revert();
+             ScrollTrigger.getAll().forEach(t => t.kill());
+        }, { once: true });
+    } // 闭合 initFilmPage 函数
+</script>
+
+<style>
+    :global(html) {
+        scroll-behavior: auto; /* Lenis prefers auto, not smooth */
+    }
+
+    :global(body) {
+        background-color: #000000;
+        color: #f5e6d3;
+        overflow-y: auto;
+    }
+    
+    .fixed-bg {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100vh;
+        z-index: 0;
+        pointer-events: none;
+        background-color: #000000;
+    }
+        flex-direction: column;
+        gap: 2rem;
+    }
+    
+    .footer-content {
+        text-align: center;
+        background: rgba(0,0,0,0.6);
+        padding: 3rem;
+        border: 1px solid rgba(212, 175, 55, 0.3);
+        backdrop-filter: blur(10px);
+    }
+    
+    .end-text {
+        font-family: var(--font-secondary);
+        font-style: italic;
+        margin-bottom: 2rem;
+        opacity: 0.7;
+    }
+    
+    .footer-actions {
+        display: flex;
+        gap: 2rem;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+    
+    .trailer-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        background: #d4af37;
+        color: #000;
+        padding: 1rem 2rem;
+        font-family: var(--font-primary);
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        text-decoration: none;
+        font-weight: bold;
+        transition: all 0.3s;
+    }
+    
+    .trailer-btn:hover {
+        background: #fff;
+        transform: translateY(-2px);
+    }
+    
+    .arrow {
+        font-size: 1.2em;
+    }
+
+    .film-container {
+        position: relative;
+        min-height: 100vh;
+    }
+
+    .back-link {
+        position: fixed;
+        top: 2rem;
+        left: 2rem;
+        width: 50px;
+        height: 50px;
+        border: 1px solid rgba(245, 230, 211, 0.3);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #f5e6d3;
+        text-decoration: none;
+        font-family: var(--font-primary);
+        font-size: 1.2rem;
+        z-index: 100;
+        transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        background: rgba(0, 0, 0, 0.1);
+        backdrop-filter: blur(4px);
+    }
+    
+    .back-link:hover {
+        background: #f5e6d3;
+        color: #000;
+        transform: scale(1.1);
+        border-color: #f5e6d3;
+    }
+
+    /* Fixed Background */
+    .fixed-bg {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100vh;
+        z-index: 0;
+        pointer-events: none;
+    }
+    
+    .bg-slide {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background-size: cover;
+        background-position: center;
+        background-color: #333; /* Fallback for missing images */
+        transition: transform 10s ease-out; /* 缓慢移动视差 */
+    }
+    
+    .overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle at center, rgba(0,0,0,0.4) 0%, rgba(0,0,0,0.85) 100%);
+        z-index: 20;
+    }
+    
+    /* Scroll Content */
+    .scroll-content {
+        position: relative;
+        z-index: 10;
+        background: transparent;
+    }
+    
+    .section {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        background: transparent;
+    }
+    
+    /* Hero */
+    .hero-section {
+        text-align: center;
+    }
+    
+    .film-title {
+        font-family: var(--font-secondary);
+        font-size: clamp(3rem, 8vw, 6rem);
+        font-weight: 700;
+        margin-bottom: 1rem;
+        color: #ffffff;
+        text-shadow: 2px 2px 4px rgba(0,0,0,0.8), 0 0 20px rgba(0,0,0,0.5);
+    }
+    
+    .film-meta {
+        font-family: var(--font-primary);
+        text-transform: uppercase;
+        letter-spacing: 0.2em;
+        opacity: 0.9;
+        color: #f5e6d3;
+        text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+    }
+    
+    /* Navigation Badge */
+    .nav-badge-container {
+        position: fixed;
+        bottom: 3rem;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 120px;
+        height: 120px;
+        color: #f5e6d3;
+        opacity: 0.8;
+        z-index: 100;
+        pointer-events: none;
+        transition: opacity 0.3s;
+    }
+    
+    .nav-badge {
+        width: 100%;
+        height: 100%;
+    }
+    
+    .nav-badge svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+    }
+    
+    /* Corner Navigation */
+    .corner-nav {
+        position: fixed;
+        bottom: 3rem;
+        right: 3rem;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+    
+    .nav-btn {
+        width: 50px;
+        height: 50px;
+        border-radius: 50%;
+        background: rgba(245, 230, 211, 0.1);
+        border: 1px solid #f5e6d3;
+        color: #f5e6d3;
+        font-size: 1.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: all 0.3s;
+        backdrop-filter: blur(10px);
+    }
+    
+    .nav-btn:hover {
+        background: rgba(245, 230, 211, 0.2);
+        transform: scale(1.1);
+    }
+    
+    .nav-btn:active {
+        transform: scale(0.95);
+    }
+    
+    @keyframes spin {
+        from { transform: rotate(0deg); }
+        to { transform: rotate(360deg); }
+    }
+    
+    /* Poem */
+    .verse-line {
+        font-family: var(--font-secondary);
+        font-size: clamp(1.5rem, 4vw, 3rem);
+        text-align: center;
+        max-width: 80vw;
+        line-height: 1.4;
+        text-shadow: 0 2px 10px rgba(0,0,0,0.5);
+    }
+    
+    .narrate-btn {
+        background: transparent;
+        border: 1px solid #d4af37;
+        color: #d4af37;
+        padding: 1rem 2rem;
+        font-family: var(--font-primary);
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        cursor: pointer;
+        transition: all 0.3s;
+    }
+    
+    .narrate-btn:hover {
+        background: #d4af37;
+        color: #000;
+    }
+    
+    .back-link {
+        position: fixed;
+        top: 2rem;
+        left: 2rem;
+        z-index: 100;
+        color: #fff;
+        text-decoration: none;
+        opacity: 0.7;
+        mix-blend-mode: difference;
+    }
+    
+    /* Footer Video Section */
+    .footer-section {
+        padding: 0;
+        position: relative;
+    }
+    
+    .video-fullscreen {
+        position: relative;
+        width: 100%;
+        height: 100vh;
+    }
+    
+    .video-fullscreen iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+    
+    .video-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.6);
+        backdrop-filter: blur(10px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: opacity 0.5s;
+        z-index: 10;
+    }
+    
+    .video-overlay:hover {
+        background: rgba(0, 0, 0, 0.5);
+    }
+    
+    .play-prompt {
+        text-align: center;
+        color: #f5e6d3;
+    }
+    
+    .play-icon {
+        font-size: 5rem;
+        margin-bottom: 1rem;
+        opacity: 0.9;
+        transition: transform 0.3s;
+    }
+    
+    .video-overlay:hover .play-icon {
+        transform: scale(1.2);
+    }
+    
+    .play-text {
+        font-family: var(--font-primary);
+        font-size: 1.5rem;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        opacity: 0.8;
+    }
+
+    /* 移动端响应式 */
+    @media (max-width: 768px) {
+        /* 缩小底部转圈文字 */
+        .nav-badge-container {
+            width: 80px;
+            height: 80px;
+            bottom: 2rem;
+        }
+        
+        /* 调整标题大小 */
+        .film-title {
+            font-size: clamp(2rem, 10vw, 3rem);
+        }
+        
+        /* 移动端 Hero 调整：视觉上移 */
+        .hero-section {
+            padding-bottom: 20vh; /* 向上挤 */
+        }
+        
+        /* 调整诗句大小 - 进一步增大 */
+        .verse-line {
+            font-size: clamp(1.6rem, 7vw, 2.4rem);
+            max-width: 90vw;
+            padding: 0 1rem;
+            line-height: 1.5;
+        }
+        
+        /* 返回按钮调整 */
+        .back-link {
+            top: 1.5rem;
+            left: 1.5rem;
+            width: 40px;
+            height: 40px;
+            font-size: 1rem;
+        }
+        
+        /* 视频区域调整 */
+        .play-icon {
+            font-size: 4rem;
+            line-height: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #d4af37; /* Ensure gold color */
+        }
+        
+        .play-text {
+            font-size: 1rem;
+            letter-spacing: 0.15em;
+        }
+    }
+    
+    @media (max-width: 480px) {
+        .nav-badge-container {
+            width: 60px;
+            height: 60px;
+            bottom: 1.5rem;
+        }
+        
+        .film-title {
+            font-size: clamp(1.8rem, 9vw, 2.5rem); /* 稍微增大 */
+        }
+        
+        .hero-section {
+            padding-bottom: 25vh; /* 小屏上移更多 */
+        }
+        
+        .verse-line {
+            font-size: clamp(1.4rem, 6vw, 1.8rem); /* 确保小屏也足够大 */
+        }
+    }
+</style>

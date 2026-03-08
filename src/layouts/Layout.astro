@@ -1,0 +1,230 @@
+---
+import "../styles/global.css";
+import { ClientRouter } from "astro:transitions";
+import Cursor from "../components/Cursor.astro";
+import SplashLoader from "../components/SplashLoader.astro";
+
+interface Props {
+    title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="description" content="Astro description" />
+        <meta name="viewport" content="width=device-width" />
+        <link rel="icon" type="image/png" href="/favicon.png" />
+        <meta name="generator" content={Astro.generator} />
+        <title>{title}</title>
+
+        <ClientRouter />
+
+        <!-- 引入 Google Fonts (为了演示效果) -->
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link
+            href="https://fonts.googleapis.com/css2?family=Noto+Serif+Display:wght@200;300&family=Nunito+Sans:wght@400;600;700&display=swap"
+            rel="stylesheet"
+        />
+    </head>
+    <body>
+        <SplashLoader />
+        <!-- <Cursor transition:persist /> -->
+
+        <!-- Global Audio Player (Persistent) -->
+        <audio id="bg-music" loop transition:persist="bg-music">
+            <source src="/audio/bgm.mp3" type="audio/mpeg" />
+        </audio>
+
+        <!-- Global Audio Control Button (Persistent) -->
+        <button
+            id="audio-toggle"
+            class="audio-control"
+            aria-label="Toggle sound"
+            transition:persist="audio-btn"
+        >
+            <div class="bar"></div>
+            <div class="bar"></div>
+            <div class="bar"></div>
+            <div class="bar"></div>
+        </button>
+
+        <slot />
+
+        <script>
+            import Lenis from "@studio-freight/lenis";
+            import { gsap } from "gsap";
+            import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+            gsap.registerPlugin(ScrollTrigger);
+
+            // Audio Control Logic
+            function initAudio() {
+                const audio = document.getElementById("bg-music");
+                const toggleBtn = document.getElementById("audio-toggle");
+
+                if (!audio || !toggleBtn) {
+                    console.log("Audio elements not found");
+                    return;
+                }
+
+                // 使用事件驱动 UI 更新，确保状态总是同步
+                const updateUI = () => {
+                    const btn = document.getElementById("audio-toggle"); // 始终获取当前 DOM 元素
+                    if (!btn) return;
+
+                    if (!audio.paused) {
+                        btn.classList.add("playing");
+                    } else {
+                        btn.classList.remove("playing");
+                    }
+                };
+
+                // 绑定 Audio 事件 (防止多次绑定，先移除)
+                // 由于 persist，audio 元素是不变的，所以我们可以检查是否已绑定标记，或者简单地覆盖
+                // 但为了不污染全局，最好保持简单。
+                // 也可以直接赋值 onplay/onpause 属性，这样天然互斥，不会累积
+                audio.onplay = updateUI;
+                audio.onpause = updateUI;
+
+                // 初始化 UI 状态
+                updateUI();
+
+                // 按钮点击逻辑：先移除旧的监听器（通过替换节点）
+                // Clone node to clear previous listeners
+                const newBtn = toggleBtn.cloneNode(true);
+                toggleBtn.parentNode.replaceChild(newBtn, toggleBtn);
+
+                // Global BGM Controller for Video Interruption
+                window.bgm = {
+                    wasPlaying: false,
+                    pause: () => {
+                        console.log(
+                            "🎵 BGM Pause Request. Current State:",
+                            audio.paused ? "Paused" : "Playing",
+                        );
+                        if (!audio.paused) {
+                            window.bgm.wasPlaying = true;
+                            audio.pause();
+                            console.log("🎵 BGM Paused by Controller");
+                        } else {
+                            window.bgm.wasPlaying = false;
+                        }
+                    },
+                    resume: () => {
+                        console.log(
+                            "🎵 BGM Resume Request. WasPlaying:",
+                            window.bgm.wasPlaying,
+                        );
+                        if (window.bgm.wasPlaying) {
+                            audio
+                                .play()
+                                .then(() => console.log("🎵 BGM Resumed"))
+                                .catch((e) =>
+                                    console.log("🎵 BGM Resume blocked", e),
+                                );
+                            window.bgm.wasPlaying = false;
+                        }
+                    },
+                };
+                newBtn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    if (audio.paused) {
+                        audio
+                            .play()
+                            .catch((e) => console.error("Play failed", e));
+                    } else {
+                        audio.pause();
+                    }
+                });
+
+                // 首次交互自动播放策略
+                // 只需要绑定一次，如果已经播放就不需要了
+                if (audio.paused) {
+                    const autoPlayHandler = () => {
+                        if (audio.paused) {
+                            audio.play().catch(() => {});
+                        }
+                        document.removeEventListener("click", autoPlayHandler);
+                    };
+                    document.addEventListener("click", autoPlayHandler, {
+                        once: true,
+                    });
+                }
+            }
+
+            // Init on first load and after every navigation
+            initAudio();
+            document.addEventListener("astro:page-load", initAudio);
+
+            // ... Lenis init code (wrapped in function to re-init on page load if necessary)
+            // Note: Since scripts run once in MPA but with ClientRouter they behave differently.
+            // Inline modules run on every navigation unless logic prevents it.
+            // However, Lenis should ideally be reset or reconnected on navigation if the scroll container changes.
+            // For now, let's keep basic global script behavior.
+
+            // Re-run animation/scroll logic on page load
+            document.addEventListener("astro:page-load", () => {
+                // 初始化 Lenis
+                // Check if lenis already exists/running? Lenis is usually global.
+                // For simplicity, we create a new one or assuming the frame redraws.
+                // Actually with ClientRouter, we should cleanup old Lenis if creating new one.
+                // Ideally we manage single Lenis instance.
+            });
+
+            // ... The original Lenis code was simple global execution.
+            // With ClientRouter, simple <script> tags run once on initial load.
+            // <script transition:persist> isn't a thing, but scripts with side effects need care.
+            // Let's keep the user's Lenis as is for now, but focus on Audio.
+        </script>
+
+        <script>
+            // Separate script for Lenis to keep it clean, or merge.
+            // Original user code for Lenis:
+            import Lenis from "@studio-freight/lenis";
+            import { gsap } from "gsap";
+            import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+            gsap.registerPlugin(ScrollTrigger);
+
+            let lenis;
+
+            function initLenis() {
+                if (lenis) lenis.destroy();
+
+                lenis = new Lenis({
+                    duration: 1.5,
+                    easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+                    smoothWheel: true,
+                });
+
+                // Expose to window so sub-pages can use it
+                window.lenis = lenis;
+
+                lenis.on("scroll", ScrollTrigger.update);
+
+                // GSAP ticker sync
+                gsap.ticker.remove(lenis.raf); // Remove old listener if any
+                gsap.ticker.add((time) => {
+                    lenis.raf(time * 1000);
+                });
+
+                gsap.ticker.lagSmoothing(0);
+                console.log("Lenis Initialized");
+            }
+
+            // Run on initial load
+            initLenis();
+
+            // Run on view transition navigation
+            document.addEventListener("astro:page-load", () => {
+                // Re-init Lenis often helps with height recalculations
+                initLenis();
+            });
+        </script>
+    </body>
+</html>

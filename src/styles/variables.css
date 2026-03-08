@@ -1,0 +1,30 @@
+:root {
+  /* ==================== 字体系统 ==================== */
+  --font-primary: "Nunito Sans", sans-serif;
+  --font-secondary: "Noto Serif Display", serif;
+
+  /* ==================== 清新淡雅配色 (Light Mode) ==================== */
+
+  /* 背景：暖白/纸张质感 */
+  --color-bg-main: #FAFAF9;
+  --color-bg-secondary: #F5F5F4;
+
+  /* 文字：墨色与深灰 */
+  --color-text-main: #1C1917;
+  /* 接近黑色但更柔和 */
+  --color-text-muted: #78716C;
+  /* 暖灰 */
+  --color-text-light: #A8A29E;
+
+  /* 边框 */
+  --color-border: rgba(0, 0, 0, 0.05);
+
+  /* 映射 */
+  --background-color: var(--color-bg-main);
+  --text-main: var(--color-text-main);
+
+  /* ==================== 间距系统 ==================== */
+  --gutter-small: 1rem;
+  --gutter-medium: 3rem;
+  --gutter-large: 6rem;
+}

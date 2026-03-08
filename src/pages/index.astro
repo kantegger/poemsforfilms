@@ -1,0 +1,1216 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { films } from '../data/films';
+
+---
+
+<Layout title="Poems4Films">
+    <nav class="top-nav">
+        <a href="/about" class="about-link">About</a>
+    </nav>
+
+    <!-- 固定导航 -->
+    <header class="site-header">
+        <a href="/" class="logo-reset" style="cursor: pointer; display: block;">
+            <img src="/content/logo.png" alt="POEMS FOR FILMS" class="logo" />
+        </a>
+    </header>
+    
+
+
+    <!-- 电影容器 -->
+    <main class="film-display" id="curtains-container">
+        {films.map((film, i) => (
+            <article class="film-card" data-index={i} data-slug={film.slug}>
+                <!-- 移动端 Header 占位符 -->
+                <div class="mobile-header-spacer"></div>
+                
+                <div class="film-visual">
+                    <a href={`/films/${film.slug}`} class="visual-link" draggable="false">
+                        <div class="plane-wrapper" data-plane-index={i} data-focus={film.focus || "center center"}>
+                            <img 
+                                src={film.image} 
+                                alt={film.title} 
+                                class="film-image" 
+                                style={{ objectPosition: film.focus || "center center" }}
+                            />
+                        </div>
+                    </a>
+                </div>
+                <div class="film-info">
+                    <div class="film-number">{(i + 1).toString().padStart(2, '0')}</div>
+                    <a href={`/films/${film.slug}`} class="title-link">
+                        <h2 class="film-title">{film.title}</h2>
+                    </a>
+                    <p class="film-verse" set:html={film.verse}></p>
+                    <div class="film-meta">
+                        <span>{film.director}</span>
+                        <span>{film.year}</span>
+                    </div>
+                </div>
+            </article>
+        ))}
+    </main>
+    
+    <!-- 进度导航 (Wrapper) -->
+    <nav class="progress-nav">
+        <button class="nav-arrow" id="dots-prev" aria-label="Previous Dots">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M15 18l-6-6 6-6" />
+            </svg>
+        </button>
+        
+        <div class="progress-indicator">
+            {films.map((film, i) => (
+                <button class="progress-dot" data-dot-index={i} aria-label={`Go to ${film.title}`}>
+                    <span class="tooltip">{film.title}</span>
+                </button>
+            ))}
+        </div>
+
+        <button class="nav-arrow" id="dots-next" aria-label="Next Dots">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M9 18l6-6-6-6" />
+            </svg>
+        </button>
+    </nav>
+    
+    <!-- Transition Overlay -->
+    <div id="transition-overlay"></div>
+</Layout>
+
+
+<script>
+    import { gsap } from 'gsap';
+    import { navigate } from 'astro:transitions/client'; 
+
+    let cleanup;
+
+    function initPage() {
+        console.log("🔥 initPage called!");
+        
+        // 0. 首页是全屏应用，绝对不需要 Lenis 平滑滚动
+        // Lenis 会添加 CSS wrapper 或拦截滚动，导致首页布局错乱
+        if (window.lenis) {
+            console.log("🛑 Destroying Lenis on Homepage");
+            window.lenis.destroy();
+            window.lenis = null;
+            // 确保样式也清除了 (Lenis 可能会给 html 添加 class)
+            document.documentElement.classList.remove('lenis', 'lenis-smooth');
+        }
+
+        // --- Parallax & Idle Animation State ---
+        let mouse = { x: 0, y: 0 };
+        let currentIdleTween = null;
+
+        let dotOffset = 0;
+        const DOTS_PER_VIEW = 6;
+        
+        // 1. 先清理上一页的状态（无论当前在哪页，只要有残留就清理）
+        if (cleanup) {
+            try {
+                cleanup();
+            } catch (e) {
+                console.warn("Cleanup warning:", e);
+            }
+            cleanup = null;
+        }
+
+        // 2. 关键检查：当前页面是否有容器？如果没有，说明不在首页，直接退出。
+        const container = document.getElementById('curtains-container');
+        if (!container) {
+            console.log("🚫 No curtains container found (not home page). Skipping init.");
+            return;
+        }
+
+        // 3. 强制重置滚动位置和 Body 样式 (解决从详情页返回时的空白问题)
+        window.scrollTo(0, 0);
+        document.body.style.overflow = 'hidden';
+        document.body.style.height = '100vh'; // 确保高度锁定
+        document.documentElement.style.overflow = 'hidden'; 
+
+        let currentIndex = 0;
+        const cards = document.querySelectorAll('.film-card');
+
+        // Restore State from Session Storage
+        const lastSlug = sessionStorage.getItem('last-film-slug');
+        if (lastSlug) {
+            cards.forEach((card, idx) => {
+                if (card.dataset.slug === lastSlug) {
+                    currentIndex = idx;
+                }
+            });
+            console.log("Restored history index:", currentIndex);
+            sessionStorage.removeItem('last-film-slug'); // Clear usage
+        }
+
+        let isTransitioning = false;
+        const totalFilms = cards.length;
+        
+        // 强制重置 DOM 状态 (防止返回时叠加或布局错乱)
+        cards.forEach((card, i) => {
+            const wrapper = card.querySelector('.film-visual');
+            const info = card.querySelector('.film-info');
+            const img = card.querySelector('.film-image');
+            
+            // 清除 film-card 本身的内联样式（View Transitions 可能添加了 transform 等）
+            gsap.killTweensOf(card);
+            gsap.set(card, { clearProps: "all" });
+            
+            // 清除之前的 GSAP 及其修改的内联样式
+            gsap.killTweensOf(wrapper);
+            gsap.killTweensOf(info);
+            gsap.set(wrapper, { clearProps: "all" });
+            gsap.set(info, { clearProps: "all" });
+            
+            if (img) {
+                // Ensure image is visible since we are no longer using WebGL
+                img.style.visibility = 'visible';
+                img.style.opacity = '1';
+                // Remove WebGL specific attributes if desired, or just ignore them
+            }
+
+            if (i === currentIndex) {
+                card.style.zIndex = '10';
+                card.style.opacity = '1';
+                card.style.visibility = 'visible';
+                // 确保内容可见
+                gsap.set(wrapper, { opacity: 1, x: 0, y: 0, scale: 1 });
+                gsap.set(info, { opacity: 1, x: 0, y: 0 });
+            } else {
+                card.style.zIndex = '0';
+                card.style.opacity = '0';
+                card.style.visibility = 'hidden';
+            }
+            
+            // 强制重置滚动位置 (移动端)
+            card.scrollTop = 0;
+        });
+        
+        // 更新进度点
+        updateProgressDots();
+        
+        // Initialize GSAP Effects
+        initParallax();
+        startIdleAnimation(currentIndex);
+
+
+
+
+        function initParallax() {
+            // Track mouse globally
+            window.addEventListener('mousemove', (e) => {
+                mouse.x = (e.clientX / window.innerWidth) - 0.5;
+                mouse.y = (e.clientY / window.innerHeight) - 0.5;
+                
+                // Apply Parallax to current active image immediately
+                const activeCard = document.querySelector(`.film-card[data-index="${currentIndex}"]`);
+                if (activeCard) {
+                    const img = activeCard.querySelector('.film-image');
+                    if (img) {
+                        // Slight opposing movement, range -20px to +20px
+                        gsap.to(img, {
+                            x: -mouse.x * 30,
+                            y: -mouse.y * 30,
+                            duration: 1,
+                            ease: "power2.out",
+                            overwrite: 'auto'
+                        });
+                    }
+                }
+            });
+        }
+
+        function startIdleAnimation(index) {
+            if (currentIdleTween) currentIdleTween.kill();
+            
+            const card = document.querySelector(`.film-card[data-index="${index}"]`);
+            if (!card) return;
+            
+            const img = card.querySelector('.film-image');
+            if (!img) return;
+
+            // Reset to base scale (1.1 for bleed) and start slow zoom
+            // Randomize direction for variety
+            const scaleStart = 1.1;
+            const scaleEnd = 1.2;
+            
+            gsap.set(img, { scale: scaleStart });
+            
+            currentIdleTween = gsap.to(img, {
+                scale: scaleEnd,
+                duration: 20,
+                ease: "sine.inOut",
+                yoyo: true,
+                repeat: -1
+            });
+        }
+
+        // --- 1. Split 转场 (左右分裂) ---
+        function transitionSplitOpen(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                gsap.set(toWrapper, { scale: 0.5, opacity: 0 });
+                gsap.set(toInfo, { opacity: 0, x: 100 });
+                
+                tl.to(fromWrapper, { x: -window.innerWidth * 0.6, opacity: 0, duration: 1.4, ease: "power2.inOut" }, 0)
+                  .to(fromInfo, { x: window.innerWidth * 0.6, opacity: 0, duration: 1.4, ease: "power2.inOut" }, 0)
+                  .to(toWrapper, { scale: 1, opacity: 1, duration: 1.5, ease: "power2.out" }, 0.8)
+                  .to(toInfo, { x: 0, opacity: 1, duration: 1.2, ease: "power2.out" }, 1.3);
+            });
+        }
+
+        function transitionSplitClose(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                gsap.set(toWrapper, { x: -window.innerWidth * 0.6, opacity: 0 });
+                gsap.set(toInfo, { x: window.innerWidth * 0.6, opacity: 0 });
+                
+                tl.to(fromWrapper, { scale: 0.5, opacity: 0, duration: 1.2, ease: "power2.inOut" }, 0)
+                  .to(fromInfo, { x: 100, opacity: 0, duration: 1.2, ease: "power2.inOut" }, 0)
+                  .to(toWrapper, { x: 0, opacity: 1, duration: 1.4, ease: "power2.out" }, 0.8)
+                  .to(toInfo, { x: 0, opacity: 1, duration: 1.4, ease: "power2.out" }, 0.8);
+            });
+        }
+
+        // --- 2. Vertical 转场 (垂直升降) ---
+        function transitionVerticalOpen(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                // 初始状态：下张图在下方，文字在上方
+                // Start with opacity 0 to prevent flash at bottom during delay
+                gsap.set(toWrapper, { y: '100%', opacity: 0 });
+                gsap.set(toInfo, { y: -50, opacity: 0 });
+                
+                tl.to(fromWrapper, { y: '-100%', opacity: 0.5, duration: 1.2, ease: "power2.inOut" }, 0)
+                  .to(fromInfo, { y: 50, opacity: 0, duration: 1.0, ease: "power2.inOut" }, 0)
+                  .to(toWrapper, { y: '0%', opacity: 1, duration: 1.2, ease: "power2.inOut" }, 0.2)
+                  .to(toInfo, { y: 0, opacity: 1, duration: 1.0, ease: "power2.out" }, 0.8);
+            });
+        }
+
+        function transitionVerticalClose(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                // Start with opacity 0
+                gsap.set(toWrapper, { y: '-100%', opacity: 0 });
+                gsap.set(toInfo, { y: 50, opacity: 0 });
+                
+                tl.to(fromWrapper, { y: '100%', opacity: 0.5, duration: 1.2, ease: "power2.inOut" }, 0)
+                  .to(fromInfo, { y: -50, opacity: 0, duration: 1.0, ease: "power2.inOut" }, 0)
+                  .to(toWrapper, { y: '0%', opacity: 1, duration: 1.2, ease: "power2.inOut" }, 0.2)
+                  .to(toInfo, { y: 0, opacity: 1, duration: 1.0, ease: "power2.out" }, 0.8);
+            });
+        }
+
+        // --- 3. Zoom 转场 (深邃缩放) ---
+        function transitionZoomOpen(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                gsap.set(toWrapper, { scale: 1.2, opacity: 0 });
+                gsap.set(toInfo, { scale: 1.1, opacity: 0 });
+                
+                tl.to(fromWrapper, { scale: 0.8, opacity: 0, duration: 1.2, ease: "power2.inOut" }, 0)
+                  .to(fromInfo, { scale: 0.9, opacity: 0, duration: 1.0, ease: "power2.inOut" }, 0)
+                  .to(toWrapper, { scale: 1, opacity: 1, duration: 1.4, ease: "power2.out" }, 0.4)
+                  .to(toInfo, { scale: 1, opacity: 1, duration: 1.2, ease: "power2.out" }, 0.8);
+            });
+        }
+
+        function transitionZoomClose(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                gsap.set(toWrapper, { scale: 0.8, opacity: 0 });
+                gsap.set(toInfo, { scale: 0.9, opacity: 0 });
+                
+                tl.to(fromWrapper, { scale: 1.2, opacity: 0, duration: 1.2, ease: "power2.inOut" }, 0)
+                  .to(fromInfo, { scale: 1.1, opacity: 0, duration: 1.0, ease: "power2.inOut" }, 0)
+                  .to(toWrapper, { scale: 1, opacity: 1, duration: 1.4, ease: "power2.out" }, 0.4)
+                  .to(toInfo, { scale: 1, opacity: 1, duration: 1.2, ease: "power2.out" }, 0.8);
+            });
+        }
+
+        // --- 4. Wipe 转场 (遮罩擦除) ---
+        function transitionWipeOpen(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                gsap.set(toWrapper, { clipPath: 'inset(0 100% 0 0)', opacity: 1 });
+                gsap.set(toInfo, { opacity: 0, x: 20 });
+                
+                tl.to(toWrapper, { clipPath: 'inset(0 0% 0 0)', duration: 1.5, ease: "power4.inOut" }, 0)
+                  .to(fromWrapper, { scale: 1.1, duration: 1.5, ease: "power2.out" }, 0)
+                  .to(fromInfo, { opacity: 0, duration: 0.5 }, 0)
+                  .to(toInfo, { opacity: 1, x: 0, duration: 1.0, ease: "power2.out" }, 0.5);
+            });
+        }
+
+        function transitionWipeClose(fromIndex, toIndex) {
+            return runTransition(fromIndex, toIndex, (tl, elements) => {
+                const { fromWrapper, fromInfo, toWrapper, toInfo } = elements;
+                
+                gsap.set(toWrapper, { opacity: 1, scale: 1.1 });
+                gsap.set(toInfo, { opacity: 0 });
+                gsap.set(fromWrapper, { clipPath: 'inset(0 0% 0 0)' });
+                
+                tl.to(fromWrapper, { clipPath: 'inset(0 0% 0 100%)', duration: 1.5, ease: "power4.inOut" }, 0)
+                  .to(toWrapper, { scale: 1, duration: 1.5, ease: "power2.out" }, 0)
+                  .to(fromInfo, { opacity: 0, duration: 0.5 }, 0)
+                  .to(toInfo, { opacity: 1, duration: 1.0 }, 0.5);
+            });
+        }
+
+        // --- 通用转场 Helper ---
+        // --- 通用转场 Helper ---
+        function runTransition(fromIndex, toIndex, animationCallback) {
+            console.log(`🎬 runTransition: ${fromIndex} -> ${toIndex}`);
+            const fromCard = document.querySelector(`.film-card[data-index="${fromIndex}"]`);
+            const toCard = document.querySelector(`.film-card[data-index="${toIndex}"]`);
+            
+            if (!fromCard || !toCard) {
+                console.error("❌ Transition failed: Card not found"); 
+                isTransitioning = false;
+                return;
+            }
+
+            const fromWrapper = fromCard.querySelector('.plane-wrapper');
+            const fromInfo = fromCard.querySelector('.film-info');
+            const fromImg = fromCard.querySelector('.film-image');
+            const toWrapper = toCard.querySelector('.plane-wrapper');
+            const toInfo = toCard.querySelector('.film-info');
+            const toImg = toCard.querySelector('.film-image');
+            
+            // Prepare Text Stagger Elements
+            const textElements = toInfo ? toInfo.querySelectorAll('.film-number, .film-title, .film-verse, .film-meta') : [];
+            
+            // Ensure no conflicting idle animation on 'to' card
+            if (currentIdleTween) currentIdleTween.kill();
+            
+            const tl = gsap.timeline({
+                onStart: () => {
+                   // 确保 DOM 图片可见且不透明
+                   if (fromImg instanceof HTMLElement) { 
+                        fromImg.style.visibility = 'visible'; 
+                        fromImg.style.opacity = '1'; 
+                   }
+                   if (toImg instanceof HTMLElement) { 
+                       toImg.style.visibility = 'visible'; 
+                       toImg.style.opacity = '1'; 
+                       // Set initial scale for idle animation bleed
+                       gsap.set(toImg, { scale: 1.1, x: 0, y: 0 });
+                   }
+                   
+                   // Reset Text transforms for stagger entrance
+                   if (textElements.length) {
+                       gsap.set(textElements, { y: 30, opacity: 0 });
+                   }
+
+                   if (toCard instanceof HTMLElement) {
+                        toCard.style.zIndex = '10';
+                        toCard.style.pointerEvents = 'auto';
+                        toCard.style.visibility = 'visible';
+                        toCard.style.opacity = '0'; // Start invisible
+                        // Quickly fade in the card container to mask any initial jump
+                        gsap.to(toCard, { opacity: 1, duration: 0.1, ease: 'none' });
+                   }
+                   if (fromCard instanceof HTMLElement) {
+                        fromCard.style.zIndex = '5';
+                   }
+                },
+                onComplete: () => {
+                    console.log("✅ Transition sequence complete");
+                    // 转场完成
+                    // 清理旧状态
+                    if (fromCard instanceof HTMLElement) {
+                        fromCard.style.visibility = 'hidden';
+                        fromCard.style.pointerEvents = 'none';
+                    }
+                    if (fromImg instanceof HTMLElement) {
+                        fromImg.style.visibility = 'hidden';
+                    }
+                    
+                    // 恢复清理属性供下次使用
+                    gsap.set([fromWrapper, toWrapper], { clearProps: "all" });
+                    if (fromWrapper) gsap.set(fromWrapper, { visibility: 'visible', opacity: 1 });
+                    gsap.set([fromInfo, toInfo], { clearProps: "all" });
+
+                    isTransitioning = false;
+                    
+                    // Start Idle Animation on new card
+                    startIdleAnimation(toIndex);
+                }
+            });
+
+            // Run the structural transition
+            animationCallback(tl, { fromWrapper, fromInfo, toWrapper, toInfo });
+            
+            // Add Staggered Text Animation
+            if (textElements.length) {
+                tl.to(textElements, {
+                    y: 0,
+                    opacity: 1,
+                    duration: 1,
+                    stagger: 0.1,
+                    ease: "power3.out"
+                }, "-=1.0"); 
+            } 
+        }
+
+    const transitions = [
+        { open: transitionSplitOpen, close: transitionSplitClose },
+        { open: transitionVerticalOpen, close: transitionVerticalClose },
+        { open: transitionZoomOpen, close: transitionZoomClose },
+        { open: transitionWipeOpen, close: transitionWipeClose }
+    ];
+
+    function goToIndex(index) {
+        if (isTransitioning || index === currentIndex) return;
+        if (index < 0 || index >= totalFilms) return; // Bounds check
+
+        isTransitioning = true;
+        const direction = index > currentIndex ? 'next' : 'prev';
+        
+        // Determine which transition effect to use
+        // Logic: Use the effect associated with the 'start' of the pair (the lower index)
+        const baseIndex = direction === 'next' ? currentIndex : index;
+        const effect = transitions[baseIndex % transitions.length];
+
+        if (direction === 'next') {
+            effect.open(currentIndex, index);
+        } else {
+            effect.close(currentIndex, index);
+        }
+        
+        currentIndex = index;
+        updateProgressDots();
+    }
+
+    function goToNext() {
+        goToIndex(currentIndex + 1);
+    }
+    
+    function goToPrevious() {
+        goToIndex(currentIndex - 1);
+    }
+    
+
+
+    function updateDotVisibility() {
+        const dots = document.querySelectorAll('.progress-dot');
+        const prevArrow = document.getElementById('dots-prev');
+        const nextArrow = document.getElementById('dots-next');
+        
+        // Safety check
+        if (!dots.length) return;
+        
+        const total = dots.length;
+        
+        // Render dots visibility
+        dots.forEach((dot, i) => {
+            if (i >= dotOffset && i < dotOffset + DOTS_PER_VIEW) {
+                dot.style.display = 'flex'; 
+            } else {
+                dot.style.display = 'none';
+            }
+        });
+        
+        // Update Arrows
+        if (prevArrow) {
+             const isStart = dotOffset <= 0;
+             prevArrow.disabled = isStart;
+             prevArrow.classList.toggle('disabled', isStart);
+             prevArrow.style.visibility = isStart ? 'hidden' : 'visible'; // Hide if disabled? Or just dim
+        }
+        if (nextArrow) {
+             const isEnd = dotOffset + DOTS_PER_VIEW >= total;
+             nextArrow.disabled = isEnd;
+             nextArrow.classList.toggle('disabled', isEnd);
+             nextArrow.style.visibility = isEnd ? 'hidden' : 'visible';
+        }
+    }
+    
+    function updateProgressDots() {
+        const dots = document.querySelectorAll('.progress-dot');
+        dots.forEach((dot, i) => {
+            if (i === currentIndex) {
+                dot.classList.add('active');
+            } else {
+                dot.classList.remove('active');
+            }
+        });
+        
+        // Auto-scroll logic
+        if (currentIndex < dotOffset || currentIndex >= dotOffset + DOTS_PER_VIEW) {
+            dotOffset = Math.floor(currentIndex / DOTS_PER_VIEW) * DOTS_PER_VIEW;
+        }
+        updateDotVisibility();
+    }
+    
+    function initDotsInteraction() {
+        // Bind Dot Click Events
+        const dots = document.querySelectorAll('.progress-dot');
+        dots.forEach((dot, i) => {
+             dot.addEventListener('click', (e) => {
+                 e.stopPropagation(); 
+                 goToIndex(i);
+             });
+        });
+        
+        // Bind Arrow Events
+        const prevArrow = document.getElementById('dots-prev');
+        const nextArrow = document.getElementById('dots-next');
+        
+        if (prevArrow) {
+            // Clone/Replace to remove old listeners (if needed) or just add new
+            // Since on page load DOM is fresh, add is fine.
+            prevArrow.addEventListener('click', (e) => {
+                 e.stopPropagation();
+                 if (dotOffset > 0) {
+                     dotOffset = Math.max(0, dotOffset - DOTS_PER_VIEW);
+                     updateDotVisibility();
+                 }
+            });
+        }
+        if (nextArrow) {
+            nextArrow.addEventListener('click', (e) => {
+                 e.stopPropagation();
+                 const total = document.querySelectorAll('.progress-dot').length;
+                 if (dotOffset + DOTS_PER_VIEW < total) {
+                     dotOffset = dotOffset + DOTS_PER_VIEW; 
+                     updateDotVisibility();
+                 }
+            });
+        }
+        
+        updateDotVisibility();
+    }
+
+    function initTransitionLogic() {
+        const links = document.querySelectorAll('.visual-link, .title-link');
+        links.forEach(link => {
+            link.addEventListener('click', (e) => {
+                const card = link.closest('.film-card');
+                if (!card) return; 
+                
+                e.preventDefault();
+                const href = link.getAttribute('href');
+                const img = card.querySelector('img');
+                const overlay = document.getElementById('transition-overlay');
+                
+                if (img && overlay) {
+                    const rect = img.getBoundingClientRect();
+                    const src = img.getAttribute('src');
+                    
+                    overlay.style.backgroundImage = `url(${src})`;
+                    overlay.style.width = `${rect.width}px`;
+                    overlay.style.height = `${rect.height}px`;
+                    overlay.style.top = `${rect.top}px`;
+                    overlay.style.left = `${rect.left}px`;
+                    overlay.style.visibility = 'visible';
+                    overlay.style.opacity = '1';
+                    
+                    gsap.to(overlay, {
+                        width: '100vw',
+                        height: '100vh',
+                        top: 0,
+                        left: 0,
+                        duration: 1.5,
+                        ease: "expo.inOut",
+                        onComplete: () => {
+                            if (href) navigate(href);
+                        }
+                    });
+                } else {
+                    if (href) navigate(href);
+                }
+            });
+        });
+    }
+
+    
+
+    
+    const wheelHandler = (e) => {
+        // 移动端不拦截滚轮，允许内容滚动
+        if (window.innerWidth <= 768) return;
+        
+        // 只有当鼠标不在可滚动的元素上时才拦截（如果有的话）
+        // 这里假设全屏拦截
+        e.preventDefault();
+        
+        // 阈值检测，防止触摸板微小抖动
+        if (Math.abs(e.deltaY) < 5) return;
+        
+        if (e.deltaY > 0) {
+            goToNext();
+        } else if (e.deltaY < 0) {
+            goToPrevious();
+        }
+    };
+
+    const keydownHandler = (e) => {
+        if (e.key === 'ArrowRight' || e.key === ' ') {
+            e.preventDefault();
+            goToNext();
+        } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            goToPrevious();
+        }
+    };
+    
+    const clickHandler = (e) => {
+        // 移动端禁用点击切换（容易误触），使用左右滑动
+        if (window.innerWidth <= 768) return;
+        
+        if (e.target.closest('a') || e.target.closest('button')) {
+            return;
+        }
+        
+        if (e.clientX > window.innerWidth / 2) {
+            goToNext();
+        } else {
+            goToPrevious();
+        }
+    };
+    
+    // Bind Events
+    document.addEventListener('wheel', wheelHandler, { passive: false });
+    document.addEventListener('keydown', keydownHandler);
+    document.addEventListener('click', clickHandler);
+    
+
+    
+    // Initialize Navigation Dots
+    initDotsInteraction();
+    
+    // Initialize Expansion Transition
+    initTransitionLogic();
+    
+    // --- Mobile Touch Gestures (Swipe Left/Right for film navigation) ---
+    // 移动端：左右滑动切换电影，上下滑动保留给内容滚动
+    let touchStartX = 0;
+    let touchStartY = 0;
+    const isMobile = () => window.innerWidth <= 768;
+    
+    document.addEventListener('touchstart', (e) => {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+    
+    document.addEventListener('touchend', (e) => {
+        if (!isMobile()) {
+            // 桌面端保留上下滑动切换
+            const touchEndY = e.changedTouches[0].clientY;
+            const diffY = touchStartY - touchEndY;
+            
+            if (Math.abs(diffY) > 50) {
+                if (diffY > 0) { 
+                    goToNext();
+                } else { 
+                    goToPrevious();
+                }
+            }
+        } else {
+            // 移动端：智能判断
+            const touchEndX = e.changedTouches[0].clientX;
+            const touchEndY = e.changedTouches[0].clientY;
+            const diffX = touchStartX - touchEndX;
+            const diffY = touchStartY - touchEndY; // > 0 是向上滑 (Next), < 0 是向下滑 (Prev)
+            
+            // 1. 优先处理左右滑动 (水平位移显著大于垂直位移)
+            if (Math.abs(diffX) > 60 && Math.abs(diffX) > Math.abs(diffY)) {
+                if (diffX > 0) { 
+                    goToNext();
+                } else { 
+                    goToPrevious();
+                }
+                return;
+            }
+
+            // 2. 处理上下滑动 (垂直位移 > 60)
+            if (Math.abs(diffY) > 60) {
+                // 获取当前活动的卡片元素
+                const activeCard = document.querySelector(`.film-card[data-index="${currentIndex}"]`);
+                if (!activeCard) return;
+
+                // 检查卡片是否可滚动
+                // Math.ceil 是为了处理部分像素导致的微小误差
+                const isScrollable = activeCard.scrollHeight > activeCard.clientHeight;
+                const isAtTop = activeCard.scrollTop <= 0;
+                const isAtBottom = Math.ceil(activeCard.scrollTop + activeCard.clientHeight) >= activeCard.scrollHeight;
+
+                if (diffY > 0) { 
+                    // 向上滑 -> 想去 Next
+                    // 只有当不可滚动，或者已经到底部时才触发
+                    if (!isScrollable || isAtBottom) {
+                        goToNext();
+                    }
+                } else {
+                    // 向下滑 -> 想去 Prev
+                    // 只有当不可滚动，或者已经到顶部时才触发
+                    if (!isScrollable || isAtTop) {
+                        goToPrevious();
+                    }
+                }
+            }
+        }
+    }, { passive: true });    
+
+    // Logo Reset Logic
+    const logoReset = document.querySelector('.logo-reset');
+    if (logoReset) {
+        logoReset.addEventListener('click', () => {
+             console.log("↺ Resetting History");
+             sessionStorage.removeItem('last-film-slug');
+        });
+    }
+
+    // Force wake up WebGL/Layout
+    setTimeout(() => {
+        window.dispatchEvent(new Event('resize'));
+    }, 100);
+    
+    // Cleanup function for this instance
+    cleanup = () => {
+        document.removeEventListener('wheel', wheelHandler);
+        document.removeEventListener('keydown', keydownHandler);
+        document.removeEventListener('click', clickHandler);
+        
+
+        
+        // Kill GSAP animations
+        gsap.globalTimeline.clear();
+    };
+
+    } // End of initPage
+
+    // 确保在每次页面加载（包括 View Transitions 导航）时运行
+    document.addEventListener('astro:page-load', initPage);
+</script>
+
+<style>
+    :global(body) {
+        margin: 0;
+        padding: 0;
+        background: #0a0a0a;
+        color: #f5e6d3;
+        overflow: hidden;
+    }
+
+    .site-header {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        padding: 2rem 4vw;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        z-index: 100;
+        mix-blend-mode: difference;
+    }
+
+    .top-nav {
+        position: fixed;
+        top: 2rem;
+        right: 3rem;
+        z-index: 9999;
+        pointer-events: auto;
+    }
+    
+    .about-link {
+        color: rgba(255,255,255,0.7);
+        text-decoration: none;
+        pointer-events: auto;
+        display: inline-block;
+        padding: 0.5rem 1rem;
+        font-family: var(--font-primary);
+        font-size: 0.85rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        transition: color 0.3s;
+        font-weight: 500;
+    }
+    
+    .about-link:hover {
+        color: #fff;
+    }
+    
+    .logo {
+        height: 40px;
+        filter: invert(1) brightness(200%);
+    }
+    
+    .nav-hint {
+        font-family: var(--font-primary);
+        font-size: 0.85rem;
+        text-transform: uppercase;
+        letter-spacing: 0.15em;
+        color: #d4af37;
+        opacity: 0.8;
+    }
+
+    .film-display {
+        width: 100%;
+        height: 100vh;
+        position: relative;
+        z-index: 2;
+    }
+
+    .film-card {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 8vw;
+        gap: 4vw;
+        
+        /* 默认隐藏，防止 JS 加载前叠加 */
+        opacity: 0;
+        visibility: hidden;
+        z-index: 0;
+    }
+    
+    .film-card:nth-child(1) {
+        opacity: 1;
+        visibility: visible;
+        z-index: 10;
+    }
+    /* 视觉区域 */
+    .film-visual {
+        flex: 0 0 50%;
+        height: 70vh;
+        position: relative;
+        overflow: hidden;
+        border-radius: 4px;
+    }
+    
+    /* Plane 容器（可动画） */
+    .plane-wrapper {
+        width: 100%;
+        height: 100%;
+        position: relative;
+    }
+    
+
+    
+    /* 图片（被 WebGL 渲染） */
+    .film-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+        will-change: transform;
+        /* Default scale to prevent jump */
+        transform: scale(1.1); 
+    }
+
+    .film-info {
+        flex: 0 0 40%;
+        max-width: 500px;
+        z-index: 20;
+    }
+    
+    .film-number {
+        font-family: var(--font-secondary);
+        font-size: 8rem;
+        font-weight: 200;
+        line-height: 0.8;
+        /* color: #d4af37; opacity: 0.15; -> rgba(212, 175, 55, 0.15) */
+        color: rgba(212, 175, 55, 0.15);
+        margin-bottom: 1rem;
+    }
+    
+    .film-title {
+        font-family: var(--font-secondary);
+        font-size: clamp(3rem, 6vw, 5rem);
+        font-weight: 700;
+        line-height: 1.1;
+        margin: 0 0 2rem 0;
+        color: #f5e6d3;
+    }
+    
+    .film-verse {
+        font-family: var(--font-secondary);
+        font-size: 1.5rem;
+        font-style: italic;
+        line-height: 1.6;
+        margin: 2rem 0;
+        /* color: #e8d4a8; opacity: 0.95; -> rgba(232, 212, 168, 0.95) */
+        color: rgba(232, 212, 168, 0.95);
+    }
+    
+    .film-meta {
+        display: flex;
+        gap: 2rem;
+        font-family: var(--font-primary);
+        font-size: 0.9rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        /* color: #c9a961; opacity: 0.6; -> rgba(201, 169, 97, 0.6) */
+        color: rgba(201, 169, 97, 0.6);
+    }
+    
+    .progress-nav {
+        position: fixed;
+        bottom: 3rem;
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        z-index: 100;
+        padding: 0 10px;
+        background: rgba(0,0,0,0.2); /* Subtle bg? */
+        border-radius: 20px;
+        backdrop-filter: blur(2px);
+    }
+
+    #transition-overlay {
+        position: fixed;
+        z-index: 9999;
+        background-size: cover;
+        background-position: center;
+        visibility: hidden;
+        pointer-events: none;
+        box-shadow: 0 0 50px rgba(0,0,0,0.5);
+    }
+
+    .progress-indicator {
+        position: static;
+        transform: none;
+        display: flex;
+        gap: 0.2rem;
+    }
+    
+    .nav-arrow {
+        background: none;
+        border: none;
+        color: #d4af37;
+        padding: 8px;
+        cursor: pointer;
+        opacity: 0.6;
+        transition: all 0.2s;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .nav-arrow:hover {
+        opacity: 1;
+        transform: scale(1.1);
+    }
+    .nav-arrow:disabled, .nav-arrow.disabled {
+        opacity: 0.1;
+        cursor: default;
+    }
+    
+    .progress-dot {
+        width: 30px; /* Hit area */
+        height: 30px;
+        background: transparent;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        position: relative;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        outline: none;
+    }
+    
+    /* The visual dot */
+    .progress-dot::before {
+        content: '';
+        display: block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #d4af37;
+        opacity: 0.3;
+        transition: all 0.3s ease;
+    }
+    
+    .progress-dot.active::before {
+        opacity: 1;
+        transform: scale(1.5);
+    }
+    
+    .progress-dot:hover::before {
+         opacity: 0.7;
+         transform: scale(1.2);
+    }
+
+    /* Tooltip */
+    .tooltip {
+        position: absolute;
+        bottom: 100%; /* Reveal above */
+        left: 50%;
+        transform: translateX(-50%) translateY(5px);
+        background: rgba(20, 20, 20, 0.9);
+        border: 1px solid rgba(212, 175, 55, 0.3);
+        color: #d4af37;
+        padding: 6px 10px;
+        font-size: 10px;
+        border-radius: 2px;
+        white-space: nowrap;
+        opacity: 0;
+        pointer-events: none;
+        transition: all 0.3s ease;
+        font-family: var(--font-primary);
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        backdrop-filter: blur(4px);
+    }
+
+    .progress-dot:hover .tooltip {
+        opacity: 1;
+        transform: translateX(-50%) translateY(-5px);
+    }
+
+    .visual-link {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: pointer;
+    }
+    
+    .title-link {
+        text-decoration: none;
+        color: inherit;
+        cursor: pointer;
+        display: inline-block;
+        transition: opacity 0.3s;
+    }
+    
+    .title-link:hover {
+        opacity: 0.7;
+    }
+
+    /* 移动端 Header 占位符 - 默认隐藏 */
+    .mobile-header-spacer {
+        display: none;
+    }
+
+    @media (max-width: 768px) {
+        /* 移动端 Spacer 显示，物理撑开顶部 */
+        .mobile-header-spacer {
+            display: block;
+            width: 100%;
+            height: 12vh; /* 给 Logo 和 Nav 留出足够空间 */
+            min-height: 80px;
+            flex-shrink: 0;
+        }
+
+        /* 移动端：垂直布局 */
+        .film-card {
+            flex-direction: column;
+            /* 移除顶部的 huge padding，只需保留左右和底部 */
+            padding: 0 5vw 15vh 5vw !important; 
+            gap: 2rem;
+            justify-content: flex-start !important;
+            overflow-y: auto; 
+            -webkit-overflow-scrolling: touch;
+        }
+        
+        .film-visual,
+        .film-info {
+            flex: 0 0 auto;
+            width: 100%;
+        }
+        
+        .film-visual {
+            height: 35vh; /* 减小图片高度，给文字更多空间 */
+            min-height: 200px;
+        }
+        
+        .film-info {
+            max-width: 100%;
+            padding-bottom: 2rem; /* 底部留白 */
+        }
+        
+        /* 调整标题和文字大小 */
+        .film-number {
+            font-size: 4rem;
+            margin-bottom: 0.5rem;
+        }
+        
+        .film-title {
+            font-size: clamp(1.8rem, 8vw, 2.5rem);
+            margin-bottom: 1rem;
+        }
+        
+        .film-verse {
+            font-size: 1.1rem;
+            margin: 1rem 0;
+        }
+        
+        .film-meta {
+            gap: 1rem;
+            font-size: 0.8rem;
+        }
+        
+        /* 隐藏底部导航点（移动端使用左右滑动） */
+        .progress-nav {
+            display: none;
+        }
+        
+        /* 调整 header 在移动端的样式 */
+        .site-header {
+            padding: 1.5rem 4vw;
+        }
+        
+        .logo {
+            height: 30px;
+        }
+        
+        .top-nav {
+            top: 1.5rem;
+            right: 1.5rem;
+        }
+        
+        .about-link {
+            font-size: 0.75rem;
+            padding: 0.4rem 0.8rem;
+        }
+    }
+    
+    /* 针对更小屏幕的额外调整 */
+    @media (max-width: 480px) {
+        .film-card {
+            padding: 10vh 4vw 12vh 4vw;
+        }
+        
+        .film-visual {
+            height: 30vh;
+            min-height: 180px;
+        }
+        
+        .film-number {
+            font-size: 3rem;
+        }
+        
+        .film-title {
+            font-size: clamp(1.5rem, 7vw, 2rem);
+        }
+        
+        .film-verse {
+            font-size: 1rem;
+        }
+    }
+    /* Audio Control */
+    /* Audio Control styles moved to global.css */
+</style>
+
+<script>
+
+</script>

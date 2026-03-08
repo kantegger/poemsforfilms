@@ -1,0 +1,308 @@
+---
+const bgImages = [
+    "/content/the-dark-knight/p4.jpg",
+    "/content/pulp-fiction/p1.jpg",
+    "/content/titanic/p1.jpg",
+    "/content/perfect-days/p1.jpg",
+    "/content/the-pursuit-of-happyness/p1.jpg"
+];
+---
+
+<div id="splash-loader" class="splash-loader">
+    <!-- 背景图片容器 -->
+    <div class="bg-container">
+        {bgImages.map((src, index) => (
+            <div class="bg-slide" style={`background-image: url('${src}')`}></div>
+        ))}
+        <div class="bg-overlay"></div>
+    </div>
+
+    <!-- 加载内容 -->
+    <div class="loader-content">
+        <div class="progress-ring-container">
+            <svg class="progress-ring" width="240" height="240">
+                <circle
+                    class="progress-ring__circle-bg"
+                    stroke="#ffffff"
+                    stroke-width="2"
+                    fill="transparent"
+                    r="110"
+                    cx="120"
+                    cy="120"
+                    opacity="0.1"
+                />
+                <circle
+                    class="progress-ring__circle"
+                    stroke="#ffffff"
+                    stroke-width="4"
+                    fill="transparent"
+                    r="110"
+                    cx="120"
+                    cy="120"
+                />
+            </svg>
+            <div class="progress-text">
+                <span id="progress-val">0</span><span class="percent">%</span>
+            </div>
+        </div>
+        <div class="loading-label">LOADING MEMORIES</div>
+    </div>
+</div>
+
+<script>
+    import { gsap } from 'gsap';
+
+    const loader = document.getElementById('splash-loader');
+    const progressVal = document.getElementById('progress-val');
+    const circle = document.querySelector('.progress-ring__circle');
+    const slides = document.querySelectorAll('.bg-slide');
+    const SPLASH_KEY = 'splash_shown';
+    
+    // SVG Circle setup
+    const radius = 110; // r in svg matches this
+    const circumference = radius * 2 * Math.PI;
+    
+    // TypeScript check (assuming standard JS env, but casting helps if TS)
+    if (circle) {
+        circle.style.strokeDasharray = `${circumference} ${circumference}`;
+        circle.style.strokeDashoffset = `${circumference}`;
+    }
+
+    function setProgress(percent) {
+        const offset = circumference - (percent / 100) * circumference;
+        if (circle) circle.style.strokeDashoffset = offset;
+        if (progressVal) progressVal.textContent = Math.floor(percent);
+    }
+
+    // 检查是否已经显示过
+    const hasShown = sessionStorage.getItem(SPLASH_KEY);
+
+    if (hasShown) {
+        if (loader) loader.style.display = 'none';
+    } else {
+        if (loader) {
+            loader.style.display = 'flex';
+            
+            // --- 背景轮播逻辑 ---
+            let currentSlide = 0;
+            const slideInterval = 800; // 每张图片展示时间 (ms)
+            
+            // 初始化第一张
+            if (slides.length > 0) slides[0].classList.add('active');
+
+            const bgTimer = setInterval(() => {
+                const nextSlide = (currentSlide + 1) % slides.length;
+                slides[currentSlide].classList.remove('active');
+                slides[nextSlide].classList.add('active');
+                currentSlide = nextSlide;
+            }, slideInterval);
+
+            // --- 进度条模拟逻辑 ---
+            const minTime = 2500; // 增加最小时间，让用户有时间看图片
+            const startTime = Date.now();
+            let loadPercent = 0;
+            let targetPercent = 0;
+            let isLoaded = false;
+
+            // 监听真实加载完成
+            if (document.readyState === 'complete') {
+                isLoaded = true;
+            } else {
+                window.addEventListener('load', () => {
+                    isLoaded = true;
+                });
+            }
+
+            // 动画循环
+            const updateProgress = () => {
+                const elapsed = Date.now() - startTime;
+                
+                // 计算目标进度
+                if (isLoaded) {
+                    // 如果已加载完成，目标是快速到达 100%
+                    // 但我们要确保至少播放了 minTime 的动画
+                    const timeProgress = Math.min(elapsed / minTime, 1) * 100;
+                    
+                    if (elapsed >= minTime) {
+                        targetPercent = 100;
+                    } else {
+                        // 如果加载太快，就按时间走
+                        targetPercent = timeProgress;
+                    }
+                } else {
+                    // 如果还在加载，模拟进度，最高 90%
+                    // 使用对数曲线，开始快，后面慢
+                    targetPercent = Math.min(90, (1 - Math.exp(-elapsed / 2000)) * 95);
+                }
+
+                // 平滑插值 (Lerp)
+                loadPercent += (targetPercent - loadPercent) * 0.1;
+                
+                // 边界处理
+                if (loadPercent > 99.9) loadPercent = 100;
+                
+                setProgress(loadPercent);
+
+                if (loadPercent < 99.9) {
+                    requestAnimationFrame(updateProgress);
+                } else {
+                    // 完成
+                    clearInterval(bgTimer);
+                    finishAnimation();
+                }
+            };
+
+            requestAnimationFrame(updateProgress);
+
+            function finishAnimation() {
+                // 稍微停顿一下 100%
+                setTimeout(() => {
+                    gsap.to(loader, {
+                        opacity: 0,
+                        duration: 1.2,
+                        ease: "power2.inOut",
+                        onComplete: () => {
+                            loader.style.display = 'none';
+                            sessionStorage.setItem(SPLASH_KEY, 'true');
+                            window.dispatchEvent(new Event('splash-complete'));
+                        }
+                    });
+                    
+                    // 让大圈和文字稍微放大淡出
+                     gsap.to('.loader-content', {
+                        scale: 1.1,
+                        opacity: 0,
+                        duration: 1.0,
+                        ease: "power2.in"
+                    });
+                }, 300);
+            }
+        }
+    }
+</script>
+
+<script is:inline>
+    (function() {
+        const key = 'splash_shown';
+        // 如果没显示过，则显示
+        if (!sessionStorage.getItem(key)) {
+            const loader = document.getElementById('splash-loader');
+            if (loader) loader.style.display = 'flex';
+        }
+    })();
+</script>
+
+<style>
+    .splash-loader {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        background-color: #0a0a0a;
+        z-index: 9999;
+        display: none; /* 关键修复：默认隐藏，只有首次访问才由 JS 开启 */
+        justify-content: center;
+        align-items: center;
+        cursor: wait;
+        overflow: hidden;
+    }
+
+    /* 背景容器 */
+    .bg-container {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: -1;
+    }
+
+    .bg-slide {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background-size: cover;
+        background-position: center;
+        opacity: 0;
+        transition: opacity 1s ease-in-out; /* 图片切换动画 */
+        transform: scale(1.1); /* 稍微放大一点制造沉浸感 */
+    }
+
+    .bg-slide.active {
+        opacity: 0.9; /* 图片亮度，不要太亮 */
+    }
+
+    .bg-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0.5) 100%);
+        /* 加一层黑色遮罩，确保文字清晰 */
+    }
+
+    /* 内容容器 */
+    .loader-content {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 30px;
+        position: relative;
+        z-index: 2;
+    }
+
+    /* 进度圈容器 */
+    .progress-ring-container {
+        position: relative;
+        width: 240px;
+        height: 240px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .progress-ring__circle {
+        transition: stroke-dashoffset 0.1s linear;
+        transform: rotate(-90deg);
+        transform-origin: 50% 50%;
+        filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.3));
+    }
+
+    .progress-text {
+        position: absolute;
+        color: #fff;
+        font-family: 'Noto Serif Display', serif;
+        font-weight: 300;
+        display: flex;
+        align-items: baseline;
+    }
+
+    #progress-val {
+        font-size: 5rem;
+        line-height: 1;
+    }
+
+    .percent {
+        font-size: 1.5rem;
+        margin-left: 5px;
+        opacity: 0.7;
+    }
+
+    .loading-label {
+        font-family: 'Nunito Sans', sans-serif;
+        font-size: 0.9rem;
+        letter-spacing: 0.4em;
+        color: rgba(255, 255, 255, 0.7);
+        text-transform: uppercase;
+        animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+        0%, 100% { opacity: 0.5; }
+        50% { opacity: 1; }
+    }
+</style>

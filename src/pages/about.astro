@@ -1,0 +1,204 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="About - Poems4Films">
+    <div class="about-container">
+        <!-- Back Link - Same as Film Detail Pages -->
+        <a href="/" class="back-link" aria-label="Back to Home">←</a>
+
+        <main class="content">
+            <h1 class="headline">
+                Every film has a <br/>
+                <span class="highlight">hidden poem</span>. <br/>
+                I reveal them.
+            </h1>
+
+            <div class="text-block">
+                <p>
+                    At Poems4Films, cinema's shadows inspire our poetry. 
+                    Here, we capture the whispered verses of films, crafting them into 
+                    poignant stanzas that echo resilience and beyond.
+                </p>
+                <p>
+                    Our creations are not just words—they're immersive journeys 
+                    through human emotions.
+                </p>
+            </div>
+
+            <div class="guide-block">
+                <p>
+                    I am your guide, a voice in the dim projection room, 
+                    illuminating paths with verses that resonate with cinematic spirit.
+                </p>
+            </div>
+
+            <div class="cta-block">
+                <p class="cta-text">
+                    Step into the verse. Discover the unseen. <br/>
+                    Embrace the poetic reflections of cinema.
+                </p>
+            </div>
+        </main>
+    </div>
+</Layout>
+
+<style>
+    .about-container {
+        min-height: 100vh;
+        background-color: #0a0a0a;
+        color: #f5e6d3;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        padding: 2rem;
+        position: relative;
+        overflow: hidden;
+    }
+
+    /* Ambient Background Effect */
+    .about-container::before {
+        content: '';
+        position: absolute;
+        top: -50%;
+        left: -50%;
+        width: 200%;
+        height: 200%;
+        background: radial-gradient(circle, rgba(245, 230, 211, 0.02) 0%, transparent 60%);
+        animation: pulse 10s infinite ease-in-out;
+        pointer-events: none;
+    }
+
+    @keyframes pulse {
+        0%, 100% { transform: scale(1); opacity: 0.5; }
+        50% { transform: scale(1.1); opacity: 0.8; }
+    }
+
+    /* Back Link - Matching Film Detail Page */
+    .back-link {
+        position: fixed;
+        top: 2rem;
+        left: 2rem;
+        width: 50px;
+        height: 50px;
+        border: 1px solid rgba(245, 230, 211, 0.3);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #f5e6d3;
+        text-decoration: none;
+        font-family: var(--font-primary);
+        font-size: 1.2rem;
+        z-index: 100;
+        transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        background: rgba(0, 0, 0, 0.1);
+        backdrop-filter: blur(4px);
+    }
+    
+    .back-link:hover {
+        background: #f5e6d3;
+        color: #000;
+        transform: scale(1.1);
+        border-color: #f5e6d3;
+    }
+
+    .content {
+        max-width: 800px;
+        width: 100%;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 4rem;
+    }
+
+    .headline {
+        font-family: 'Playfair Display', serif;
+        font-size: clamp(2.5rem, 5vw, 4.5rem);
+        line-height: 1.1;
+        font-weight: 400;
+        letter-spacing: -0.02em;
+        color: #f5e6d3;
+    }
+
+    .highlight {
+        font-style: italic;
+        background: linear-gradient(to right, #f5e6d3, #d4af37);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+
+    .text-block, .guide-block {
+        font-family: 'Inter', sans-serif;
+        font-size: clamp(1rem, 2vw, 1.25rem);
+        line-height: 1.7;
+        color: rgba(245, 230, 211, 0.7);
+        max-width: 600px;
+    }
+
+    .text-block p + p, .guide-block p + p {
+        margin-top: 1rem;
+    }
+
+    .guide-block {
+        border-left: 1px solid rgba(245, 230, 211, 0.2);
+        padding-left: 1.5rem;
+        margin-left: 0;
+        margin-top: -2rem;
+        margin-bottom: -2rem;
+    }
+
+    .cta-block {
+        margin-top: 1rem;
+    }
+
+    .cta-text {
+        font-family: 'Playfair Display', serif;
+        font-size: clamp(1.2rem, 3vw, 1.5rem);
+        color: #f5e6d3;
+        text-align: left;
+        line-height: 1.5;
+    }
+
+    /* Animation - Simple fade in on load */
+    .headline, .text-block, .guide-block, .cta-block {
+        opacity: 0;
+        animation: fadeInUp 1s forwards;
+    }
+    
+    .headline { animation-delay: 0.2s; }
+    .text-block { animation-delay: 0.5s; }
+    .guide-block { animation-delay: 0.8s; }
+    .cta-block { animation-delay: 1.1s; }
+
+    @keyframes fadeInUp {
+        from {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+    
+    @media (max-width: 768px) {
+        .about-container {
+            justify-content: flex-start;
+            padding-top: 6rem;
+        }
+
+        .back-link {
+            top: 1.5rem;
+            left: 1.5rem;
+            width: 40px;
+            height: 40px;
+            font-size: 1rem;
+        }
+        
+        .content {
+            gap: 3rem;
+        }
+    }
+</style>
